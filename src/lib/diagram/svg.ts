@@ -46,7 +46,7 @@ export function sceneToSvg(scene: Scene, layout: LayoutResult, theme: Theme, sou
     : "";
 
   const title = scene.title
-    ? renderMathJaxOrText(scene.title, frame.width / 2, 0, theme.title_font_size, theme, "center", "top", "diagram-title")
+    ? renderMathJaxOrText(scene.title, frame.width / 2, frame.topMargin, theme.title_font_size, theme, "center", "top", "diagram-title")
     : "";
   const footer = scene.footer
     ? renderMathJaxOrText(scene.footer, frame.width / 2, frame.height - frame.bottomMargin, theme.footer_font_size, theme, "center", "bottom", "diagram-footer")
@@ -165,6 +165,7 @@ type SvgFrame = {
   plotWidth: number;
   plotHeight: number;
   plotTop: number;
+  topMargin: number;
   bottomMargin: number;
 };
 
@@ -200,7 +201,7 @@ function buildSvgViewport(scene: Scene, layout: LayoutResult, theme: Theme): {
   const plotTop = topMargin + titleBlockHeight;
   const plotWidth = width - padding * 2;
   const plotHeight = Math.max(1, height - plotTop - bottomMargin - footerBlockHeight);
-  const frame: SvgFrame = { width, height, padding, plotWidth, plotHeight, plotTop, bottomMargin };
+  const frame: SvgFrame = { width, height, padding, plotWidth, plotHeight, plotTop, topMargin, bottomMargin };
   return {
     frame,
     canvas: expandCanvasToFit(scene, layout, theme, frame)
@@ -303,7 +304,7 @@ function measureSceneBounds(scene: Scene, layout: LayoutResult, theme: Theme, fr
   }
 
   if (scene.title) {
-    includeHeaderFooterBounds(bounds, scene.title, frame.width / 2, 0, theme.title_font_size, theme, "center", "top", layout, frame);
+    includeHeaderFooterBounds(bounds, scene.title, frame.width / 2, frame.topMargin, theme.title_font_size, theme, "center", "top", layout, frame);
   }
   if (scene.footer) {
     includeHeaderFooterBounds(bounds, scene.footer, frame.width / 2, frame.height - frame.bottomMargin, theme.footer_font_size, theme, "center", "bottom", layout, frame);
