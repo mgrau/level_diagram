@@ -16,6 +16,12 @@ export async function downloadPdf(filename: string, svgElement: SVGSVGElement): 
   downloadBlob(filename, await createPdfBlobFromSvgElement(svgElement));
 }
 
+export async function copyDiagramToClipboard(svg: string, dpi: number = DEFAULT_PNG_DPI): Promise<void> {
+  await navigator.clipboard.write([
+    new ClipboardItem({ "image/png": createPngBlob(svg, dpi) })
+  ]);
+}
+
 export function createSvgBlob(svg: string): Blob {
   return new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
 }

@@ -6,7 +6,7 @@
   import InteractivePreview from "./lib/components/InteractivePreview.svelte";
   import { deriveDiagramListMetadata, emptyDiagramTemplate } from "./lib/diagramDocument";
   import type { RenderedDiagram } from "./lib/diagram/render";
-  import { createPdfBlob, createPngBlob, createSvgBlob, downloadPdf, downloadPng, downloadSvg, embedEditorLinkInSvg, extractYamlFromSvg } from "./lib/diagram/export";
+  import { copyDiagramToClipboard, createPdfBlob, createPngBlob, createSvgBlob, downloadPdf, downloadPng, downloadSvg, embedEditorLinkInSvg, extractYamlFromSvg } from "./lib/diagram/export";
   import type { RenderWorkerResponse } from "./lib/diagram/renderWorkerTypes";
   import { buildLocalDiagram, loadLocalDiagrams, persistLocalDiagrams, persistSelectedDiagram, restoreSelectedDiagram, type MenuDiagram, type SavedDiagram } from "./lib/diagramLibrary";
   import { EXAMPLES } from "./lib/examples";
@@ -23,6 +23,9 @@
   let fileInput: HTMLInputElement;
   let menuOpen = false;
   let exportOpen = false;
+  let copyMessage = "";
+  let copyMessageError = false;
+  let pendingCopyMessageTimer: ReturnType<typeof setTimeout> | undefined;
   let shareOpen = false;
   let helpOpen = false;
   let isRendering = false;
@@ -153,6 +156,33 @@
     if (svg instanceof SVGSVGElement) {
       await downloadPdf(exportFilename("pdf"), svg);
     }
+  }
+
+  async function handleCopy(): Promise<void> {
+    exportOpen = false;
+    shareOpen = false;
+    if (!rendered) {
+      return;
+    }
+    try {
+      await copyDiagramToClipboard(rendered.svg);
+      showCopyMessage("Copied to clipboard.");
+    } catch (caught) {
+      showCopyMessage(caught instanceof Error ? caught.message : "Unable to copy.", true);
+    }
+  }
+
+  function showCopyMessage(text: string, isError = false): void {
+    copyMessage = text;
+    copyMessageError = isError;
+    if (pendingCopyMessageTimer !== undefined) {
+      clearTimeout(pendingCopyMessageTimer);
+    }
+    pendingCopyMessageTimer = window.setTimeout(() => {
+      copyMessage = "";
+      copyMessageError = false;
+      pendingCopyMessageTimer = undefined;
+    }, 1800);
   }
 
   function downloadYamlFile(filename: string, content: string): void {
@@ -779,6 +809,24 @@
                     {#if shareMessage}
                       <div class="mt-3 text-xs font-medium text-[#0067B1]">{shareMessage}</div>
                     {/if}
+                  </div>
+                {/if}
+              </div>
+
+              <div class="relative">
+                <button
+                  class="inline-flex items-center gap-1 rounded border border-gray-300 bg-white px-2 py-1 text-[11px] font-medium text-gray-700 hover:border-gray-400 hover:bg-gray-50 sm:gap-1.5 sm:px-2.5 sm:py-1.5 sm:text-xs md:gap-2 md:px-3 md:py-2 md:text-sm"
+                  on:click={() => void handleCopy()}
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5 md:h-4 md:w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <rect x="9" y="9" width="13" height="13" rx="2" />
+                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                  </svg>
+                  Copy
+                </button>
+                {#if copyMessage}
+                  <div class={`absolute right-0 top-10 z-10 mt-1 whitespace-nowrap rounded border px-2.5 py-1.5 text-[11px] font-medium shadow-sm sm:top-12 ${copyMessageError ? "border-red-300 bg-red-50 text-red-600" : "border-emerald-300 bg-emerald-50 text-emerald-700"}`}>
+                    {copyMessage}
                   </div>
                 {/if}
               </div>
