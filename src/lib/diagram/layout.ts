@@ -163,7 +163,7 @@ function adjustYPositionsForLabelClearance(
   const groups = new Map<string, StateSpec[]>();
 
   for (const state of states) {
-    if (state.zeeman) {
+    if (state.zeeman || state.hyperfine) {
       continue;
     }
     const horizontal = horizontalLayouts[state.id];
@@ -277,7 +277,11 @@ function computeHorizontalStateLayouts(
   const grouped = new Map<string, StateSpec[]>();
   for (const state of states) {
     const columnId = resolveColumnId(state);
-    const key = state.zeeman ? `${columnId}:${state.zeeman.parent_id}` : `${columnId}:${state.id}`;
+    const key = state.zeeman
+      ? `${columnId}:${state.zeeman.parent_id}`
+      : state.hyperfine
+        ? `${columnId}:${state.hyperfine.parent_id}`
+        : `${columnId}:${state.id}`;
     grouped.set(key, [...(grouped.get(key) ?? []), state]);
   }
 
@@ -290,18 +294,20 @@ function computeHorizontalStateLayouts(
     const zeemanLineFill = 0.95;
     const ordered = [...statesInGroup].sort((left, right) => {
       const magneticDelta = (left.zeeman?.magnetic_quantum_number ?? 0) - (right.zeeman?.magnetic_quantum_number ?? 0);
-      return Math.abs(magneticDelta) > 1e-9
-        ? magneticDelta
-        : left.id.localeCompare(right.id, undefined, { numeric: true });
+      if (Math.abs(magneticDelta) > 1e-9) return magneticDelta;
+      const fDelta = (left.hyperfine?.F ?? 0) - (right.hyperfine?.F ?? 0);
+      if (Math.abs(fDelta) > 1e-9) return fDelta;
+      return left.id.localeCompare(right.id, undefined, { numeric: true });
     });
-    const zeemanGroup = ordered.length > 1 && ordered.some((state) => state.zeeman);
-    const slotWidth = zeemanGroup
-      ? fullStateWidth * (ordered[0].zeeman?.width_scale ?? 0.25)
-      : fullStateWidth;
-    const lineWidth = zeemanGroup ? slotWidth * zeemanLineFill : slotWidth;
+    const isSubgroup = ordered.length > 1 && ordered.some((state) => state.zeeman || state.hyperfine);
+    const widthScale = isSubgroup
+      ? (ordered[0].zeeman?.width_scale ?? ordered[0].hyperfine?.width_scale ?? 0.25)
+      : 1;
+    const slotWidth = isSubgroup ? fullStateWidth * widthScale : fullStateWidth;
+    const lineWidth = isSubgroup ? slotWidth * zeemanLineFill : slotWidth;
     const halfLine = lineWidth / 2;
     ordered.forEach((state, index) => {
-      const xCenter = zeemanGroup
+      const xCenter = isSubgroup
         ? baseCenter + (index - (ordered.length - 1) / 2) * slotWidth
         : baseCenter;
       output[state.id] = {

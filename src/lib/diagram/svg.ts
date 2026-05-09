@@ -2,7 +2,7 @@ import { trimPolylineEndpoints } from "./polyline";
 import { estimateTextBlockHeightAxes, estimateTextWidthAxes } from "./textMetrics";
 import { termSymbolFragmentsForLabel } from "./visuals";
 import { renderMathJaxSvg } from "./mathjax";
-import type { DiagramInteractionModel, LayoutResult, Scene, Theme, TransitionVisual } from "./types";
+import type { AnnotationVisual, DiagramInteractionModel, LayoutResult, Scene, Theme, TransitionVisual } from "./types";
 
 export function sceneToSvg(scene: Scene, layout: LayoutResult, theme: Theme, sourceYaml = ""): string {
   const { frame, canvas } = buildSvgViewport(scene, layout, theme);
@@ -25,6 +25,9 @@ export function sceneToSvg(scene: Scene, layout: LayoutResult, theme: Theme, sou
 
   const transitionGroups = scene.transition_visuals
     .map((visual) => renderTransition(visual, layout, theme, frame.padding, frame.plotWidth, frame.plotTop, frame.plotHeight, point))
+    .join("\n");
+  const annotationGroups = scene.annotation_visuals
+    .map((visual) => renderAnnotation(visual, layout, theme, frame.padding, frame.plotWidth, frame.plotTop, frame.plotHeight))
     .join("\n");
   const columnLabels = scene.column_labels
     .map((label, index) => renderMathJaxOrText(
@@ -70,6 +73,7 @@ export function sceneToSvg(scene: Scene, layout: LayoutResult, theme: Theme, sou
     `    <g class="transitions">`,
     transitionGroups,
     `    </g>`,
+    annotationGroups ? `    <g class="annotations">\n${annotationGroups}\n    </g>` : "",
     footer ? `    ${footer}` : "",
     `  </g>`,
     `</svg>`
@@ -261,6 +265,12 @@ function measureSceneBounds(scene: Scene, layout: LayoutResult, theme: Theme, fr
     if (visual.label) {
       includeTextLabelBounds(bounds, visual.label, visual.label.text, visual.label.fontSize ?? theme.transition_font_size, layout, theme, frame, "plot");
     }
+  });
+  scene.annotation_visuals.forEach((visual) => {
+    const ax = scaleX(visual.x, frame.padding, frame.plotWidth, theme);
+    includePoint(bounds, ax, scaleY(visual.upper_y, frame.plotTop, frame.plotHeight, theme), visual.linewidth);
+    includePoint(bounds, ax, scaleY(visual.lower_y, frame.plotTop, frame.plotHeight, theme), visual.linewidth);
+    includeTextLabelBounds(bounds, visual.label, visual.label.text, visual.label.fontSize ?? theme.label_font_size, layout, theme, frame, "plot");
   });
   scene.column_labels.forEach((label) => {
     includeTextLabelBounds(bounds, label, label.text, label.fontSize ?? theme.column_label_font_size, layout, theme, frame, "plot");
@@ -616,6 +626,46 @@ function renderTransition(
     label ? `        ${label}` : "",
     `      </g>`
   ].filter(Boolean).join("\n");
+}
+
+function renderAnnotation(
+  visual: AnnotationVisual,
+  layout: LayoutResult,
+  theme: Theme,
+  padding: number,
+  plotWidth: number,
+  plotTop: number,
+  plotHeight: number
+): string {
+  const x = scaleX(visual.x, padding, plotWidth, theme);
+  const upperY = scaleY(visual.upper_y, plotTop, plotHeight, theme);
+  const lowerY = scaleY(visual.lower_y, plotTop, plotHeight, theme);
+  const arrowLen = 4;
+  const arrowHalf = 2.5;
+  const color = visual.color;
+  const lw = visual.linewidth;
+  const line = `<line class="annotation-line" x1="${x}" y1="${upperY + arrowLen}" x2="${x}" y2="${lowerY - arrowLen}" stroke="${color}" stroke-width="${lw}" />`;
+  const upArrow = `<polyline class="annotation-arrowhead" points="${x - arrowHalf},${upperY + arrowLen} ${x},${upperY} ${x + arrowHalf},${upperY + arrowLen}" fill="none" stroke="${color}" stroke-width="${lw}" stroke-linejoin="miter" />`;
+  const downArrow = `<polyline class="annotation-arrowhead" points="${x - arrowHalf},${lowerY - arrowLen} ${x},${lowerY} ${x + arrowHalf},${lowerY - arrowLen}" fill="none" stroke="${color}" stroke-width="${lw}" stroke-linejoin="miter" />`;
+  const label = renderText(
+    visual.label.text,
+    scaleX(visual.label.x, padding, plotWidth, theme),
+    scaleY(visual.label.y, plotTop, plotHeight, theme),
+    visual.label.fontSize ?? theme.label_font_size,
+    theme.font_family,
+    visual.label.ha,
+    visual.label.va,
+    0,
+    "annotation-label"
+  );
+  return [
+    `      <g class="annotation">`,
+    `        ${line}`,
+    `        ${upArrow}`,
+    `        ${downArrow}`,
+    `        ${label}`,
+    `      </g>`
+  ].join("\n");
 }
 
 function renderEnergyAxis(

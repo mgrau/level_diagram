@@ -2,7 +2,7 @@ import { buildTransitionVisuals } from "./transitionGeometry";
 import { optimizeTransitionLabelPositions } from "./transitionLabels";
 import { resolveColumns } from "./layout";
 import { buildStateVisuals, collectStaticLabelBoxes } from "./visuals";
-import type { DiagramSpec, LabelVisual, Scene, Theme } from "./types";
+import type { AnnotationVisual, DiagramSpec, LabelVisual, Scene, Theme } from "./types";
 import type { LayoutResult } from "./types";
 
 export function buildScene(spec: DiagramSpec, layout: LayoutResult, theme: Theme): Scene {
@@ -10,9 +10,11 @@ export function buildScene(spec: DiagramSpec, layout: LayoutResult, theme: Theme
   const stateVisuals = buildStateVisuals(spec.states, transitionVisuals, layout, theme);
   const staticBoxes = collectStaticLabelBoxes(stateVisuals, layout, theme);
   optimizeTransitionLabelPositions(transitionVisuals, staticBoxes, layout, theme);
+  const annotationVisuals = buildAnnotationVisuals(spec, layout, theme);
   return {
     state_visuals: stateVisuals,
     transition_visuals: transitionVisuals,
+    annotation_visuals: annotationVisuals,
     column_labels: buildColumnLabels(spec, layout, theme),
     energy_axis: buildEnergyAxis(spec, layout, theme),
     title: spec.metadata.title,
@@ -106,4 +108,40 @@ function tickDecimals(step: number): number {
 
 function normalizeTickValue(value: number, decimals: number): number {
   return Number(value.toFixed(decimals));
+}
+
+function buildAnnotationVisuals(spec: DiagramSpec, layout: LayoutResult, theme: Theme): AnnotationVisual[] {
+  return spec.annotations.map((annotation) => {
+    const upperLayout = layout.states[annotation.upper];
+    const lowerLayout = layout.states[annotation.lower];
+    if (!upperLayout || !lowerLayout) {
+      return null;
+    }
+    const defaultOffset = 0.04;
+    const offset = annotation.offset ?? defaultOffset;
+    const x = annotation.side === "right"
+      ? Math.max(upperLayout.x_right, lowerLayout.x_right) + offset
+      : Math.min(upperLayout.x_left, lowerLayout.x_left) - offset;
+    const midY = (upperLayout.y + lowerLayout.y) / 2;
+    const fontSize = annotation.font_size ?? theme.label_font_size;
+    const labelHa: "left" | "center" | "right" = annotation.side === "right" ? "left" : "right";
+    const labelXOffset = annotation.side === "right" ? 0.012 : -0.012;
+    const result: AnnotationVisual = {
+      annotation,
+      x,
+      upper_y: Math.max(upperLayout.y, lowerLayout.y),
+      lower_y: Math.min(upperLayout.y, lowerLayout.y),
+      label: {
+        text: annotation.label,
+        x: x + labelXOffset,
+        y: midY,
+        ha: labelHa,
+        va: "center",
+        fontSize
+      },
+      color: annotation.color ?? "#172033",
+      linewidth: annotation.linewidth ?? 1.0
+    };
+    return result;
+  }).filter((v): v is AnnotationVisual => v !== null);
 }

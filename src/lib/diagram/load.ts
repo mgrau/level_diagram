@@ -1,6 +1,6 @@
 import YAML from "yaml";
 import defaultsRaw from "./defaults.yaml?raw";
-import type { ArrowMode, ColumnSpec, DiagramSpec, LayoutPolicyOverrides, StateSpec, Style, TransitionSpec } from "./types";
+import type { AnnotationSpec, ArrowMode, ColumnSpec, DiagramSpec, LayoutPolicyOverrides, StateSpec, Style, TransitionSpec } from "./types";
 
 type JsonObject = Record<string, unknown>;
 type ZeemanExpansion = {
@@ -8,6 +8,14 @@ type ZeemanExpansion = {
   values: number[];
   widthScale: number;
   labelPosition: "above" | "below";
+};
+
+type HyperfineExpansion = {
+  nuclearSpin: number;
+  spacing: number;
+  widthScale: number;
+  labelPosition: "above" | "below";
+  zeemanSpec?: { values: number[]; energyStep: number; widthScale: number; labelPosition: "above" | "below" };
 };
 
 const builtInDefaults = YAML.parse(defaultsRaw) as JsonObject;
@@ -25,15 +33,22 @@ export function parseDiagramYaml(source: string): DiagramSpec {
   const style = objectAt(merged, "style");
   const layout = objectAt(merged, "layout");
   const columns = arrayAt(merged, "columns", "groups").map(normalizeColumn);
+  const globalNuclearSpin = numberMaybe(metadata.nuclear_spin);
   const states = stateEntriesAt(merged, "states").flatMap(([id, state]) =>
-    normalizeState(id, mergeItemDefaults(state, collectionDefaults.state))
+    normalizeState(id, mergeItemDefaults(state, collectionDefaults.state), globalNuclearSpin)
   );
   const transitions = arrayAt(merged, "transitions").map(normalizeTransition);
+  const annotations = arrayAt(merged, "annotations").map(normalizeAnnotation);
 
   const stateIdSet = new Set(states.map((state) => state.id));
   for (const transition of transitions) {
     if (!stateIdSet.has(transition.upper) || !stateIdSet.has(transition.lower)) {
       throw new Error(`Transition ${transition.upper} -> ${transition.lower} references an unknown state.`);
+    }
+  }
+  for (const annotation of annotations) {
+    if (!stateIdSet.has(annotation.upper) || !stateIdSet.has(annotation.lower)) {
+      throw new Error(`Annotation "${annotation.label}" references an unknown state.`);
     }
   }
 
@@ -46,13 +61,15 @@ export function parseDiagramYaml(source: string): DiagramSpec {
       footer: stringOrUndefined(metadata.footer),
       energy_unit: stringOr(metadata.energy_unit, "cm-1"),
       energy_min: numberMaybe(metadata.energy_min) ?? numberMaybe(objectAt(merged, "energy_range").min),
-      energy_max: numberMaybe(metadata.energy_max) ?? numberMaybe(objectAt(merged, "energy_range").max)
+      energy_max: numberMaybe(metadata.energy_max) ?? numberMaybe(objectAt(merged, "energy_range").max),
+      nuclear_spin: globalNuclearSpin
     },
     style: normalizeStyle(style),
     layout: normalizeLayoutOverrides(layout),
     columns,
     states,
-    transitions
+    transitions,
+    annotations
   };
   assertNormalizedDiagramSpec(spec);
   return spec;
@@ -137,7 +154,7 @@ function normalizeColumn(input: unknown): ColumnSpec {
   };
 }
 
-function normalizeState(id: string, input: unknown): StateSpec[] {
+function normalizeState(id: string, input: unknown, globalNuclearSpin?: number): StateSpec[] {
   const state = asObject(input, "state");
   const inferred = inferStateIdentity(id);
   const normalized: StateSpec = {
@@ -160,6 +177,10 @@ function normalizeState(id: string, input: unknown): StateSpec[] {
     label_x: numberMaybe(state.label_x),
     label_y: numberMaybe(state.label_y)
   };
+  const hyperfine = normalizeHyperfine(state.hyperfine, normalized, globalNuclearSpin);
+  if (hyperfine) {
+    return expandHyperfineState(normalized, hyperfine);
+  }
   const zeeman = normalizeZeeman(state.zeeman, normalized);
   return zeeman ? expandZeemanState(normalized, zeeman) : [normalized];
 }
@@ -315,6 +336,115 @@ function formatZeemanIdValue(value: number): string {
     return `${doubled > 0 ? "+" : ""}${doubled}_2`;
   }
   return `${value > 0 ? "+" : ""}${value.toString().replace(".", "_")}`;
+}
+
+function normalizeHyperfine(
+  value: unknown,
+  state: StateSpec,
+  globalNuclearSpin: number | undefined
+): HyperfineExpansion | undefined {
+  if (value === undefined || value === false) {
+    return undefined;
+  }
+  const hf = asObject(value, `hyperfine expansion for state ${state.id}`);
+  const nuclearSpin = numberMaybe(hf.nuclear_spin ?? hf.I) ?? globalNuclearSpin;
+  if (nuclearSpin === undefined) {
+    throw new Error(`State ${state.id} uses hyperfine expansion but no nuclear_spin (I) is defined.`);
+  }
+  let zeemanSpec: HyperfineExpansion["zeemanSpec"] = undefined;
+  if (hf.zeeman !== undefined && hf.zeeman !== false) {
+    const z = asObject(hf.zeeman, `hyperfine.zeeman for ${state.id}`);
+    zeemanSpec = {
+      values: numberArrayMaybe(z.values) ?? [],
+      energyStep: numberOr(z.energy_step ?? z.step ?? z.spacing, 0),
+      widthScale: numberOr(z.width ?? z.width_scale, 0.15),
+      labelPosition: asZeemanLabelPosition(z.label_position)
+    };
+  }
+  return {
+    nuclearSpin,
+    spacing: numberOr(hf.spacing ?? hf.energy_step, 0),
+    widthScale: numberOr(hf.width ?? hf.width_scale, 0.5),
+    labelPosition: asZeemanLabelPosition(hf.label_position),
+    zeemanSpec
+  };
+}
+
+function inferHyperfineValues(state: StateSpec, nuclearSpin: number): number[] {
+  if (state.J === undefined) {
+    throw new Error(`State ${state.id} uses hyperfine expansion but J is not defined.`);
+  }
+  const Fmin = Math.abs(nuclearSpin - state.J);
+  const Fmax = nuclearSpin + state.J;
+  const values: number[] = [];
+  for (let F = Fmin; F <= Fmax + 1e-9; F += 1) {
+    values.push(Math.round(F * 2) / 2);
+  }
+  return values;
+}
+
+function inferMfValues(F: number): number[] {
+  const doubled = Math.round(F * 2);
+  const values: number[] = [];
+  for (let m = -doubled; m <= doubled; m += 2) {
+    values.push(m / 2);
+  }
+  return values;
+}
+
+function expandHyperfineState(state: StateSpec, hf: HyperfineExpansion): StateSpec[] {
+  const fValues = inferHyperfineValues(state, hf.nuclearSpin);
+  const fMin = Math.min(...fValues);
+  const expanded: StateSpec[] = [];
+  for (const F of fValues) {
+    const hfState: StateSpec = {
+      ...state,
+      id: hyperfineStateId(state.id, F),
+      energy: state.energy + (F - fMin) * hf.spacing,
+      y_position: undefined,
+      hyperfine: {
+        parent_id: state.id,
+        F,
+        nuclear_spin: hf.nuclearSpin,
+        width_scale: hf.widthScale,
+        label_position: hf.labelPosition
+      }
+    };
+    if (hf.zeemanSpec && hf.zeemanSpec.values.includes(F)) {
+      const zeemanExpansion: ZeemanExpansion = {
+        energyStep: hf.zeemanSpec.energyStep,
+        values: inferMfValues(F),
+        widthScale: hf.zeemanSpec.widthScale,
+        labelPosition: hf.zeemanSpec.labelPosition
+      };
+      expanded.push(...expandZeemanState(hfState, zeemanExpansion));
+    } else {
+      expanded.push(hfState);
+    }
+  }
+  return expanded;
+}
+
+function hyperfineStateId(baseId: string, F: number): string {
+  const doubled = Math.round(F * 2);
+  if (doubled % 2 === 0) {
+    return `${baseId}_F${doubled / 2}`;
+  }
+  return `${baseId}_F${doubled}_2`;
+}
+
+function normalizeAnnotation(input: unknown): AnnotationSpec {
+  const ann = asObject(input, "annotation");
+  return {
+    upper: stringOr(ann.upper, ""),
+    lower: stringOr(ann.lower, ""),
+    label: stringOr(ann.label, ""),
+    side: ann.side === "left" ? "left" : "right",
+    offset: numberMaybe(ann.offset),
+    color: stringOrUndefined(ann.color),
+    font_size: numberMaybe(ann.font_size),
+    linewidth: numberMaybe(ann.linewidth)
+  };
 }
 
 function resolveArrowMode(transition: JsonObject, wavy: boolean): ArrowMode {
@@ -502,6 +632,14 @@ function assertNormalizedDiagramSpec(spec: DiagramSpec): void {
   spec.states.forEach((state) => {
     if (!Number.isFinite(state.energy)) {
       throw new Error(`State ${state.id} has an invalid normalized energy value.`);
+    }
+    if (state.hyperfine) {
+      if (!state.hyperfine.parent_id) {
+        throw new Error(`Hyperfine sublevel ${state.id} is missing its parent id.`);
+      }
+      if (!Number.isFinite(state.hyperfine.F)) {
+        throw new Error(`Hyperfine sublevel ${state.id} has an invalid F quantum number.`);
+      }
     }
     if (!state.zeeman) {
       return;

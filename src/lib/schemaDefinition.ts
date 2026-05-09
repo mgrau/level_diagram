@@ -26,7 +26,8 @@ export const SCHEMA_SECTION_DEFINITIONS: SchemaSectionDefinition[] = [
       { name: "footer", type: "string", description: "Footer text shown below the plot." },
       { name: "energy_unit", type: "string", description: "Unit label used for the energy axis, for example `cm-1` or `eV`." },
       { name: "energy_min", type: "number", description: "Optional lower bound for the energy scale." },
-      { name: "energy_max", type: "number", description: "Optional upper bound for the energy scale." }
+      { name: "energy_max", type: "number", description: "Optional upper bound for the energy scale." },
+      { name: "nuclear_spin", type: "number", description: "Nuclear spin I used for hyperfine structure expansion." }
     ]
   },
   {
@@ -125,7 +126,16 @@ export const SCHEMA_SECTION_DEFINITIONS: SchemaSectionDefinition[] = [
       { name: "zeeman.step", key: "step", type: "number", description: "Compatibility alias for `zeeman.energy_step`." },
       { name: "zeeman.values", key: "values", type: "number[]", description: "Explicit magnetic quantum numbers. Defaults to `-J ... +J`." },
       { name: "zeeman.width", key: "width", type: "number", description: "Slot width for each Zeeman sublevel as a fraction of the original state width." },
-      { name: "zeeman.label_position", key: "label_position", type: "above | below", description: "Place the per-sublevel `m_J` labels above or below the bars.", enumValues: ["above", "below"] }
+      { name: "zeeman.label_position", key: "label_position", type: "above | below", description: "Place the per-sublevel `m_J` labels above or below the bars.", enumValues: ["above", "below"] },
+      { name: "hyperfine", type: "object", description: "Expand a state into hyperfine F sub-levels. Requires J and nuclear_spin." },
+      { name: "hyperfine.spacing", key: "spacing", type: "number", description: "Schematic energy step between adjacent F levels." },
+      { name: "hyperfine.width", key: "width", type: "number", description: "Width scale for each hyperfine sublevel relative to the parent." },
+      { name: "hyperfine.label_position", key: "label_position", type: "above | below", description: "Place F labels above or below the bars.", enumValues: ["above", "below"] },
+      { name: "hyperfine.nuclear_spin", key: "nuclear_spin", type: "number", description: "Per-state nuclear spin override." },
+      { name: "hyperfine.zeeman", key: "zeeman", type: "object", description: "Optional Zeeman expansion of selected F levels." },
+      { name: "hyperfine.zeeman.values", key: "values", type: "number[]", description: "F values to expand into m_F sublevels." },
+      { name: "hyperfine.zeeman.energy_step", key: "energy_step", type: "number", description: "Energy shift per Δm_F = 1." },
+      { name: "hyperfine.zeeman.width", key: "width", type: "number", description: "Sublevel width scale." }
     ]
   },
   {
@@ -164,6 +174,21 @@ export const SCHEMA_SECTION_DEFINITIONS: SchemaSectionDefinition[] = [
       { name: "end_x_offset", type: "number", description: "Manual x shift for the lower endpoint." },
       { name: "upper_anchor", type: "number", description: "Manual anchor fraction on the upper state line." },
       { name: "lower_anchor", type: "number", description: "Manual anchor fraction on the lower state line." }
+    ]
+  },
+  {
+    title: "Annotations",
+    path: "annotations",
+    description: "Double-headed arrows labeling energy splittings between states.",
+    fields: [
+      { name: "upper", type: "string", description: "Upper state id for the annotation bracket." },
+      { name: "lower", type: "string", description: "Lower state id for the annotation bracket." },
+      { name: "label", type: "string", description: "Text label shown beside the arrow." },
+      { name: "side", type: "left | right", description: "Which side of the states to draw the arrow.", enumValues: ["left", "right"] },
+      { name: "offset", type: "number", description: "Horizontal offset from the state edge in normalized coordinates." },
+      { name: "color", type: "string", description: "Arrow and label color." },
+      { name: "font_size", type: "number", description: "Label font size." },
+      { name: "linewidth", type: "number", description: "Arrow stroke width." }
     ]
   }
 ];

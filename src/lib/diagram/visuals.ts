@@ -11,7 +11,7 @@ type LabelBounds = {
   y: number;
 };
 
-type ZeemanGroup = {
+type SublevelGroup = {
   bounds: LabelBounds;
   owner_id: string;
 };
@@ -24,6 +24,7 @@ export function buildStateVisuals(
 ): Record<string, StateVisual> {
   const visuals: Record<string, StateVisual> = {};
   const zeemanGroups = buildZeemanGroups(states, layout);
+  const hyperfineGroups = buildHyperfineGroups(states, layout);
 
   for (const state of states) {
     const stateLayout = layout.states[state.id];
@@ -37,6 +38,27 @@ export function buildStateVisuals(
         latex_label: sublevel.latex_label
       };
       const group = zeemanGroups.get(state.zeeman.parent_id);
+      if (group && group.owner_id === state.id) {
+        const manifold = buildSideStateLabel(state, group.bounds, transitions, layout, theme);
+        visual.manifold_label = manifold.label;
+        visual.manifold_label_text = manifold.label_text;
+        visual.manifold_latex_label = manifold.latex_label;
+        visual.manifold_term_parts = manifold.term_parts;
+      }
+      visuals[state.id] = visual;
+      continue;
+    }
+
+    if (state.hyperfine) {
+      const sublevel = buildHyperfineSublevelLabel(state, stateLayout, layout, theme);
+      const visual: StateVisual = {
+        state,
+        layout: stateLayout,
+        label: sublevel.label,
+        label_text: sublevel.label_text,
+        latex_label: sublevel.latex_label
+      };
+      const group = hyperfineGroups.get(state.hyperfine.parent_id);
       if (group && group.owner_id === state.id) {
         const manifold = buildSideStateLabel(state, group.bounds, transitions, layout, theme);
         visual.manifold_label = manifold.label;
@@ -149,6 +171,64 @@ function buildSideStateLabel(
   };
 }
 
+function buildHyperfineSublevelLabel(
+  state: StateSpec,
+  stateLayout: StateVisual["layout"],
+  layout: LayoutResult,
+  theme: Theme
+): {
+  label: LabelVisual;
+  label_text: string;
+  latex_label: string;
+} {
+  const fontSize = theme.label_font_size;
+  const gap = Math.max(
+    theme.layout_policy.state_label_clearance_padding * 0.55,
+    estimateTextHeightAxes(fontSize, layout, theme) * 0.8
+  );
+  const position = state.hyperfine?.label_position ?? "above";
+  const F = state.hyperfine?.F ?? 0;
+  const fStr = formatJ(F) ?? F.toString();
+  const fLatex = Number.isInteger(F) ? `${F}` : `\\frac{${Math.round(F * 2)}}{2}`;
+  return {
+    label: {
+      text: `F = ${fStr}`,
+      x: stateLayout.x_center,
+      y: position === "above" ? stateLayout.y + gap : stateLayout.y - gap,
+      ha: "center",
+      va: position === "above" ? "bottom" : "top",
+      fontSize
+    },
+    label_text: `F = ${fStr}`,
+    latex_label: `$F=${fLatex}$`
+  };
+}
+
+function buildHyperfineGroups(states: StateSpec[], layout: LayoutResult): Map<string, SublevelGroup> {
+  const grouped = new Map<string, StateSpec[]>();
+  for (const state of states) {
+    if (!state.hyperfine || state.zeeman) {
+      continue;
+    }
+    grouped.set(state.hyperfine.parent_id, [...(grouped.get(state.hyperfine.parent_id) ?? []), state]);
+  }
+  const groups = new Map<string, SublevelGroup>();
+  for (const [parentId, groupedStates] of grouped) {
+    const ordered = [...groupedStates].sort((a, b) => (a.hyperfine?.F ?? 0) - (b.hyperfine?.F ?? 0));
+    const layouts = ordered.map((s) => layout.states[s.id]);
+    groups.set(parentId, {
+      owner_id: ordered[0].id,
+      bounds: {
+        x_center: layouts.reduce((sum, l) => sum + l.x_center, 0) / Math.max(layouts.length, 1),
+        x_left: Math.min(...layouts.map((l) => l.x_left)),
+        x_right: Math.max(...layouts.map((l) => l.x_right)),
+        y: layouts.reduce((sum, l) => sum + l.y, 0) / Math.max(layouts.length, 1)
+      }
+    });
+  }
+  return groups;
+}
+
 function buildZeemanSublevelLabel(
   state: StateSpec,
   stateLayout: StateVisual["layout"],
@@ -166,21 +246,24 @@ function buildZeemanSublevelLabel(
   );
   const position = state.zeeman?.label_position ?? "above";
   const value = formatSignedMagneticQuantumNumber(state.zeeman?.magnetic_quantum_number ?? 0);
+  const isHyperfineZeeman = Boolean(state.hyperfine);
+  const quantumLabel = isHyperfineZeeman ? "m_F" : "m_J";
+  const latexQuantumLabel = isHyperfineZeeman ? "m_{F}" : "m_{J}";
   return {
     label: {
-      text: `m_J = ${value}`,
+      text: `${quantumLabel} = ${value}`,
       x: stateLayout.x_center,
       y: position === "above" ? stateLayout.y + gap : stateLayout.y - gap,
       ha: "center",
       va: position === "above" ? "bottom" : "top",
       fontSize
     },
-    label_text: `m_J = ${value}`,
-    latex_label: `$m_{J}=${latexMagneticQuantumNumber(state.zeeman?.magnetic_quantum_number ?? 0)}$`
+    label_text: `${quantumLabel} = ${value}`,
+    latex_label: `$${latexQuantumLabel}=${latexMagneticQuantumNumber(state.zeeman?.magnetic_quantum_number ?? 0)}$`
   };
 }
 
-function buildZeemanGroups(states: StateSpec[], layout: LayoutResult): Map<string, ZeemanGroup> {
+function buildZeemanGroups(states: StateSpec[], layout: LayoutResult): Map<string, SublevelGroup> {
   const grouped = new Map<string, StateSpec[]>();
   for (const state of states) {
     if (!state.zeeman) {
@@ -189,7 +272,7 @@ function buildZeemanGroups(states: StateSpec[], layout: LayoutResult): Map<strin
     grouped.set(state.zeeman.parent_id, [...(grouped.get(state.zeeman.parent_id) ?? []), state]);
   }
 
-  const groups = new Map<string, ZeemanGroup>();
+  const groups = new Map<string, SublevelGroup>();
   for (const [parentId, groupedStates] of grouped) {
     const ordered = [...groupedStates].sort((left, right) => {
       const delta = (left.zeeman?.magnetic_quantum_number ?? 0) - (right.zeeman?.magnetic_quantum_number ?? 0);

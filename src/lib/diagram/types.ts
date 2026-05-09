@@ -7,6 +7,7 @@ export interface Metadata {
   energy_unit: string;
   energy_min?: number;
   energy_max?: number;
+  nuclear_spin?: number;
 }
 
 export interface Style {
@@ -42,6 +43,14 @@ export interface ZeemanSublevel {
   label_position: "above" | "below";
 }
 
+export interface HyperfineSublevel {
+  parent_id: string;
+  F: number;
+  nuclear_spin: number;
+  width_scale: number;
+  label_position: "above" | "below";
+}
+
 export interface ColumnSpec {
   id: string;
   label?: string;
@@ -70,6 +79,7 @@ export interface StateSpec {
   label_x?: number;
   label_y?: number;
   zeeman?: ZeemanSublevel;
+  hyperfine?: HyperfineSublevel;
 }
 
 export interface TransitionSpec {
@@ -105,6 +115,17 @@ export interface TransitionSpec {
   alignment: "transition" | "horizontal";
 }
 
+export interface AnnotationSpec {
+  upper: string;
+  lower: string;
+  label: string;
+  side: "left" | "right";
+  offset?: number;
+  color?: string;
+  font_size?: number;
+  linewidth?: number;
+}
+
 export interface LayoutPolicyOverrides {
   anchor_even_distribute?: boolean;
   anchor_sa?: boolean;
@@ -127,6 +148,7 @@ export interface DiagramSpec {
   columns: ColumnSpec[];
   states: StateSpec[];
   transitions: TransitionSpec[];
+  annotations: AnnotationSpec[];
 }
 
 export interface LayoutPolicy {
@@ -282,6 +304,16 @@ export interface TransitionVisual {
   lower_anchor: number;
 }
 
+export interface AnnotationVisual {
+  annotation: AnnotationSpec;
+  x: number;
+  upper_y: number;
+  lower_y: number;
+  label: LabelVisual;
+  color: string;
+  linewidth: number;
+}
+
 export interface AxisTickVisual {
   y: number;
   label?: string;
@@ -296,6 +328,7 @@ export interface AxisVisual {
 export interface Scene {
   state_visuals: Record<string, StateVisual>;
   transition_visuals: TransitionVisual[];
+  annotation_visuals: AnnotationVisual[];
   column_labels: LabelVisual[];
   energy_axis?: AxisVisual;
   title?: string;
