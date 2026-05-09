@@ -5,8 +5,11 @@ export function downloadSvg(filename: string, svg: string): void {
   downloadBlob(filename, createSvgBlob(svg));
 }
 
-export async function downloadPng(filename: string, svg: string): Promise<void> {
-  downloadBlob(filename, await createPngBlob(svg));
+const SVG_DPI = 96;
+const DEFAULT_PNG_DPI = 300;
+
+export async function downloadPng(filename: string, svg: string, dpi: number = DEFAULT_PNG_DPI): Promise<void> {
+  downloadBlob(filename, await createPngBlob(svg, dpi));
 }
 
 export async function downloadPdf(filename: string, svgElement: SVGSVGElement): Promise<void> {
@@ -17,20 +20,21 @@ export function createSvgBlob(svg: string): Blob {
   return new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
 }
 
-export async function createPngBlob(svg: string): Promise<Blob> {
+export async function createPngBlob(svg: string, dpi: number = DEFAULT_PNG_DPI): Promise<Blob> {
   const url = URL.createObjectURL(createSvgBlob(svg));
   try {
     const image = await loadImage(url);
+    const scale = Math.max(1, dpi / SVG_DPI);
     const canvas = document.createElement("canvas");
-    canvas.width = image.width;
-    canvas.height = image.height;
+    canvas.width = Math.round(image.width * scale);
+    canvas.height = Math.round(image.height * scale);
     const context = canvas.getContext("2d");
     if (!context) {
       throw new Error("Canvas 2D context is unavailable.");
     }
     context.fillStyle = "#ffffff";
     context.fillRect(0, 0, canvas.width, canvas.height);
-    context.drawImage(image, 0, 0);
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
     const pngBlob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
     if (!pngBlob) {
       throw new Error("Failed to create PNG.");
